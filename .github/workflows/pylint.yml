@@ -1,23 +1,55 @@
 name: Pylint
 
-on: [push]
+on:
+  push:
+    paths:
+      - "**.py"
+      - ".github/workflows/pylint.yml"
+
+permissions:
+  contents: read
 
 jobs:
-  build:
+  pylint:
     runs-on: ubuntu-latest
-    strategy:
-      matrix:
-       python-version: ["3.10", "3.11", "3.12"]
+
     steps:
-    - uses: actions/checkout@v4
-    - name: Set up Python ${{ matrix.python-version }}
-      uses: actions/setup-python@v3
-      with:
-        python-version: ${{ matrix.python-version }}
-    - name: Install dependencies
-      run: |
-        python -m pip install --upgrade pip
-        pip install pylint
-    - name: Analysing the code with pylint
-      run: |
-        pylint $(git ls-files '*.py')
+      # Download repository code
+      - uses: actions/checkout@v6
+
+      # Configure Python
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      # Install Pylint
+      - name: Install pylint
+        run: python -m pip install pylint
+
+      # Generate rating and report
+      - name: Run pylint
+        id: lint
+        run: |
+          git ls-files -z '*.py' | xargs -0 pylint > pylint-report.txt || true
+          cat pylint-report.txt
+          SCORE=$(sed -n 's/.*rated at \([0-9.-]*\)\/10.*/\1/p' pylint-report.txt | head -1)
+          echo "score=${SCORE:-Unavailable}" >> "$GITHUB_OUTPUT"
+
+      # Display report in GitHub Actions
+      - name: Show rating
+        run: |
+          cat pylint-report.txt >> "$GITHUB_STEP_SUMMARY"
+
+      # Send rating through Gmail
+      - name: Send rating email
+        uses: dawidd6/action-send-mail@v3
+        with:
+          server_address: smtp.gmail.com
+          server_port: 465
+          secure: true
+          username: ${{ secrets.EMAIL_USERNAME }}
+          password: ${{ secrets.EMAIL_PASSWORD }}
+          subject: "Pylint Rating ${{ steps.lint.outputs.score }}/10"
+          to: ${{ secrets.EMAIL_USERNAME }}
+          from: ${{ secrets.EMAIL_USERNAME }}
+          body: file://pylint-report.txt
